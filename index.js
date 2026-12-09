@@ -5,11 +5,14 @@
 import { extension_settings, getContext, loadExtensionSettings } from "../../../extensions.js";
 
 //You'll likely need to import some other functions from the main script
-import { saveSettingsDebounced } from "../../../../script.js";
+import { saveSettingsDebounced, eventSource, event_types } from "../../../../script.js";
 
 // 设置插件名称和路径
+// 设置名沿用原版，已有的设置可以直接继续用
 const extensionName = "st-input-helper";
-const extensionFolderPath = `scripts/extensions/third-party/${extensionName}`;
+// 不再写死文件夹名：从这个脚本自己的地址推出来。
+// 从 fork 安装时文件夹名不同（例如 yori-input-helper），写死的路径会加载失败，整个插件就不工作了。
+const extensionFolderPath = new URL(".", import.meta.url).href.replace(/\/$/, "");
 const defaultSettings = {
     enabled: true,
     buttons: {
@@ -292,7 +295,7 @@ function insertQuotes() {
 
     // 插入双引号并将光标放在中间
     const newText = beforeText + "\"\"" + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在双引号中间
     setTimeout(() => {
@@ -319,7 +322,7 @@ function insertNewLine() {
 
     // 在行末插入换行符
     const newText = text.substring(0, lineEnd) + "\n" + text.substring(lineEnd);
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在新插入的换行符之后
     setTimeout(() => {
@@ -344,7 +347,7 @@ function insertAsterisk() {
 
     // 插入两个星号并将光标放在中间
     const newText = beforeText + "**" + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在星号中间
     setTimeout(() => {
@@ -369,7 +372,7 @@ function insertUserTag() {
 
     // 插入用户标记
     const newText = beforeText + "{{User}}" + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在标记之后
     setTimeout(() => {
@@ -394,7 +397,7 @@ function insertCharTag() {
 
     // 插入角色标记
     const newText = beforeText + "{{Char}}" + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在标记之后
     setTimeout(() => {
@@ -419,7 +422,7 @@ function insertParentheses() {
 
     // 插入圆括号并将光标放在中间
     const newText = beforeText + "()" + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在括号中间
     setTimeout(() => {
@@ -444,7 +447,7 @@ function insertBookQuotes1() {
 
     // 插入书名号并将光标放在中间
     const newText = beforeText + "「」" + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在书名号中间
     setTimeout(() => {
@@ -469,7 +472,7 @@ function insertBookQuotes2() {
 
     // 插入书名号并将光标放在中间
     const newText = beforeText + "『』" + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在书名号中间
     setTimeout(() => {
@@ -494,7 +497,7 @@ function insertBookQuotes3() {
 
     // 插入书名号并将光标放在中间
     const newText = beforeText + "《》" + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置在书名号中间
     setTimeout(() => {
@@ -695,28 +698,8 @@ function createCustomSymbolButton(symbol, index) {
 }
 
 // 为自定义符号按钮绑定事件
-function bindCustomSymbolEvent(button, symbol) {
-    // 检查是否是移动设备
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-
-    if (isMobile) {
-        button.on("touchstart", function(e) {
-            e.preventDefault();
-            insertCustomSymbol(symbol);
-
-            // 确保输入框保持焦点状态
-            setTimeout(() => {
-                getMessageInput().focus();
-            }, 10);
-
-            return false;
-        });
-    } else {
-        button.on("click", function() {
-            insertCustomSymbol(symbol);
-        });
-    }
-}
+// 点击由工具栏统一处理（见 bindToolbarEvents），这里不用再单独绑定
+function bindCustomSymbolEvent(button, symbol) {}
 
 // 创建自定义符号设置项
 function createCustomSymbolSetting(symbol, index) {
@@ -769,7 +752,7 @@ function insertCustomSymbol(symbol) {
 
     // 插入符号
     const newText = beforeText + symbol.symbol + afterText;
-    textarea.val(newText);
+    textarea.val(newText).trigger("input");
 
     // 设置光标位置
     setTimeout(() => {
@@ -843,46 +826,59 @@ function deleteCustomSymbol(index) {
     }
 }
 
-// 重新绑定移动设备事件监听器
-function rebindMobileEventListeners() {
-    if (!/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) {
-        return; // 非移动设备不需要重新绑定
+// 工具栏按钮 id 对应的功能
+function runToolbarAction(btnId) {
+    const actions = {
+        input_asterisk_btn: insertAsterisk,
+        input_quotes_btn: insertQuotes,
+        input_parentheses_btn: insertParentheses,
+        input_book_quotes1_btn: insertBookQuotes1,
+        input_book_quotes2_btn: insertBookQuotes2,
+        input_book_quotes3_btn: insertBookQuotes3,
+        input_newline_btn: insertNewLine,
+        input_user_btn: insertUserTag,
+        input_char_btn: insertCharTag,
+    };
+    if (actions[btnId]) {
+        actions[btnId]();
+        return;
     }
-
-    // 移除之前的监听器
-    $("#input_helper_toolbar button").off("touchstart");
-
-    // 重新绑定监听器
-    $("#input_helper_toolbar button").on("touchstart", function(e) {
-        e.preventDefault();
-        const btnId = $(this).attr("id");
-
-        // 基于按钮ID调用相应的函数
-        if (btnId === "input_asterisk_btn") insertAsterisk();
-        else if (btnId === "input_quotes_btn") insertQuotes();
-        else if (btnId === "input_parentheses_btn") insertParentheses();
-        else if (btnId === "input_book_quotes1_btn") insertBookQuotes1();
-        else if (btnId === "input_book_quotes2_btn") insertBookQuotes2();
-        else if (btnId === "input_book_quotes3_btn") insertBookQuotes3();
-        else if (btnId === "input_newline_btn") insertNewLine();
-        else if (btnId === "input_user_btn") insertUserTag();
-        else if (btnId === "input_char_btn") insertCharTag();
-        else if (btnId.startsWith("input_custom_")) {
-            // 处理自定义按钮
-            const index = parseInt(btnId.replace("input_custom_", "").replace("_btn", ""));
-            const customSymbols = extension_settings[extensionName].customSymbols || [];
-            if (index >= 0 && index < customSymbols.length) {
-                insertCustomSymbol(customSymbols[index]);
-            }
+    if (btnId && btnId.startsWith("input_custom_")) {
+        const index = parseInt(btnId.replace("input_custom_", "").replace("_btn", ""));
+        const customSymbols = extension_settings[extensionName].customSymbols || [];
+        if (index >= 0 && index < customSymbols.length) {
+            insertCustomSymbol(customSymbols[index]);
         }
+    }
+}
 
-        // 确保输入框保持焦点状态
-        setTimeout(() => {
-            getMessageInput().focus();
-        }, 10);
-
-        return false;
+// 用事件委托绑定一次，工具栏被重新挂载或新增自定义按钮后也照样能点
+// 手机和电脑走同一套逻辑：按下时阻止默认行为，输入框不会失焦、键盘不会收起
+function bindToolbarEvents() {
+    $(document).on("pointerdown mousedown", "#input_helper_toolbar button", function (e) {
+        e.preventDefault();
     });
+    $(document).on("click", "#input_helper_toolbar button", function (e) {
+        e.preventDefault();
+        runToolbarAction(this.id);
+    });
+}
+
+// 旧接口保留，事件已改为委托，不需要再重新绑定
+function rebindMobileEventListeners() {}
+
+// 工具栏放在自己的容器里，不再塞进快速回复栏 #qr--bar：
+// 快速回复每次切换聊天都会删掉并重建 #qr--bar，原来放在里面的工具栏会跟着消失；
+// 有些主题在手机上还会限制 #qr--bar 的高度，把工具栏挤到看不见。
+let $toolbarContainer = null;
+
+function mountToolbar() {
+    if (!$toolbarContainer) return;
+    const sendForm = document.getElementById("send_form");
+    if (!sendForm) return;
+    if (!sendForm.contains($toolbarContainer[0])) {
+        sendForm.prepend($toolbarContainer[0]);
+    }
 }
 
 // 显示自定义符号对话框
@@ -998,40 +994,20 @@ jQuery(async () => {
     // 加载输入工具栏HTML
     const toolbarHtml = await $.get(`${extensionFolderPath}/toolbar.html`);
 
-    // 将工具栏插入到 #qr--bar 下方，并确保正确的视觉顺序
-    const $qrBar = $("#qr--bar");
-    console.log($qrBar.length)
-    if ($qrBar.length == 0) {
-        $("#send_form").append(
-            '<div class="flex-container flexGap5" id="qr--bar"></div>'
-        );
-    }
-    $("#qr--bar").append(toolbarHtml);
+    // 工具栏放进自己的容器，挂在输入区最上方（快速回复栏会排在它前面）
+    $toolbarContainer = $('<div id="input_helper_bar" class="flex-container flexGap5"></div>');
+    $toolbarContainer.append(toolbarHtml);
+    mountToolbar();
 
-    // 移动设备优化：防止按钮点击导致键盘消失和重新出现
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
-    if (isMobile) {
-        // 在移动设备上，阻止工具栏按钮的默认行为，避免输入框失焦
-        $("#input_helper_toolbar").on("mousedown touchstart", function(e) {
-            e.preventDefault(); // 阻止默认行为
-            // 不阻止冒泡，以便点击事件仍然被处理
-        });
-
-        // 初始绑定移动设备触摸事件 - 使用统一的函数便于重新绑定
-        rebindMobileEventListeners();
-    } else {
-        // 桌面端使用原有的点击事件
-        $("#input_asterisk_btn").on("click", insertAsterisk);
-        $("#input_quotes_btn").on("click", insertQuotes);
-        $("#input_newline_btn").on("click", insertNewLine);
-        $("#input_user_btn").on("click", insertUserTag);
-        $("#input_char_btn").on("click", insertCharTag);
-        $("#input_parentheses_btn").on("click", insertParentheses);
-        $("#input_book_quotes1_btn").on("click", insertBookQuotes1);
-        $("#input_book_quotes2_btn").on("click", insertBookQuotes2);
-        $("#input_book_quotes3_btn").on("click", insertBookQuotes3);
-        // 动态添加的自定义按钮会在创建时绑定事件
+    // 切换聊天、或其他扩展改动输入区后，如果工具栏不见了就重新挂回去
+    eventSource.on(event_types.CHAT_CHANGED, mountToolbar);
+    const sendForm = document.getElementById("send_form");
+    if (sendForm) {
+        new MutationObserver(mountToolbar).observe(sendForm, { childList: true });
     }
+
+    // 工具栏按钮的点击（手机和电脑通用）
+    bindToolbarEvents();
 
     // 注册事件监听
     $("#insert_quotes_button").on("click", insertQuotes);
